@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>อากาศในบ้าน</title>
+<!-- Holds no key and no personal data. The channel number and its read-only key come from the
+     private link, after the #. A browser never sends that part to the web server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://api.thingspeak.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f4f7f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101514" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="อากาศในบ้าน">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root {
+  color-scheme: light dark;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", "Leelawadee UI", Thonburi, sans-serif;
+  --page: #f4f7f6; --card: #ffffff; --line: #dde4e2; --text: #14201d; --text-2: #465450; --muted: #5d6b67;
+  --grid: #e4eae8; --axis: #b9c4c1; --data: #2a78d6; --pick: #14201d;
+  --l0: #3b9ae1; --l1: #2fa84f; --l2: #f2c230; --l3: #f08a24; --l4: #e0403f; --off: #9aa7a3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #101514; --card: #1a211f; --line: #2c3533; --text: #f1f5f4; --text-2: #c2cdc9; --muted: #9daaa6;
+    --grid: #28312f; --axis: #46524f; --data: #3987e5; --pick: #f1f5f4;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--text); font: 17px/1.5 var(--font);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+main { max-width: 720px; margin: 0 auto; padding: 12px 16px 40px; }
+h1, h2, p { margin: 0; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--data); outline-offset: 2px; }
+[hidden] { display: none !important; }
+header { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+h1 { font-size: 20px; font-weight: 600; }
+.plain { background: none; border: 0; padding: 10px 12px; margin-right: -12px; color: var(--text-2); }
+
+.now {
+  display: grid; grid-template-columns: 60px 1fr; gap: 0 16px; align-items: center; margin: 4px 0 12px; padding: 18px;
+  border-radius: 18px; background: var(--card); background: color-mix(in srgb, var(--level) 17%, var(--card));
+}
+.now svg { width: 60px; height: 60px; display: block; }
+.now circle { fill: var(--level); }
+.now path { fill: none; stroke: var(--sign); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.now h2 { font-size: 30px; line-height: 1.25; font-weight: 700; text-wrap: balance; }
+.now p { color: var(--text); white-space: pre-line; margin-top: 2px; }
+.now p:empty { display: none; }
+.now .when { color: var(--text-2); font-size: 16px; margin-top: 4px; }
+
+.hint { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; margin-top: 8px; padding: 12px 14px; border: 1px dashed var(--axis); border-radius: 12px; }
+.hint p { color: var(--text-2); font-size: 16px; }
+.hint .act { min-height: 44px; padding: 6px 14px; }
+
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tile {
+  text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 10px 11px;
+  min-width: 0; grid-column: span 1; display: flex; flex-direction: column;
+}
+.tile.big { grid-column: span 2; padding: 12px 14px 13px; }
+.tile[aria-pressed="true"] { border-color: var(--pick); box-shadow: inset 0 0 0 1px var(--pick); }
+.tile .name { font-size: 15px; color: var(--text-2); white-space: nowrap; }
+.tile .val { font-size: 24px; line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile.big .name { font-size: 17px; }
+.tile.big .val { font-size: clamp(31px, 10vw, 40px); line-height: 1.2; }
+.tile .unit { font-size: 15px; font-weight: 400; color: var(--text-2); white-space: nowrap; }
+.tile.big .unit { margin-left: 5px; }
+.tile:not(.big) .unit { font-size: 13px; }
+.state { display: flex; align-items: center; gap: 7px; font-size: 16px; line-height: 1.35; color: var(--text); }
+.state::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--level); flex: none; }
+.state:empty { display: none; }
+.tile.bad:not(.big) .name::after { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--level); margin-left: 5px; }
+
+.graph { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 8px; padding: 14px; }
+.graph h2 { font-size: 18px; font-weight: 600; }
+.ranges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--page); border-radius: 10px; padding: 4px; margin: 10px 0 12px; }
+.ranges button { border: 0; background: none; border-radius: 7px; min-height: 40px; color: var(--text-2); }
+.ranges button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+.read { min-height: 26px; font-size: 16px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.read b { color: var(--text); font-size: 18px; }
+#plot { position: relative; height: 230px; touch-action: pan-y; }
+#plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+#plot text { font: 14px var(--font); fill: var(--muted); }
+#plot .limit { fill: var(--text-2); }
+#plot .none { font-size: 16px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 0; }
+.stats dt { font-size: 15px; color: var(--text-2); }
+.stats dd { margin: 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.stats small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.note { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; color: var(--text-2); font-size: 17px; }
+
+.foot { margin-top: 22px; color: var(--text-2); font-size: 16px; display: grid; gap: 12px; }
+summary { cursor: pointer; padding: 8px 0; }
+details p { margin-bottom: 10px; }
+.act { background: var(--card); border: 1px solid var(--axis); border-radius: 10px; min-height: 48px; padding: 8px 18px; font-weight: 600; }
+.act.main { background: var(--text); color: var(--page); border-color: var(--text); }
+form { display: grid; gap: 14px; margin-top: 10px; }
+form p { color: var(--text-2); }
+label { display: grid; gap: 5px; font-weight: 600; }
+input { font-weight: 400; min-height: 50px; padding: 8px 12px; border: 1px solid var(--axis); border-radius: 10px; background: var(--card); width: 100%; }
+.err { color: var(--text); border-left: 4px solid var(--l4); padding-left: 12px; }
+@media (min-width: 640px) {
+  .tiles { grid-template-columns: repeat(8, 1fr); }
+  .tile { grid-column: span 2; }
+  .now { grid-template-columns: 76px 1fr; padding: 22px 24px; }
+  .now svg { width: 76px; height: 76px; }
+  .now h2 { font-size: 38px; }
+  #plot { height: 280px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header><h1 data-t="title"></h1><button class="plain" id="lang" type="button"></button></header>
+
+  <form id="setup" hidden novalidate>
+    <p data-t="setupIntro"></p>
+    <label><span data-t="channel"></span><input id="inCh" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text"></label>
+    <label><span data-t="key"></span><input id="inKey" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <p class="err" id="setupErr" role="alert" hidden></p>
+    <button class="act main" data-t="open"></button>
+  </form>
+
+  <div id="view" hidden>
+    <section class="now" id="now" aria-live="polite"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="30"/><path id="sign"/></svg><div><h2 id="head"></h2><p id="advice"></p><p class="when" id="when"></p></div></section>
+    <section class="tiles" id="tiles"></section>
+    <section class="hint" id="hint" hidden><p id="hintText"></p><button class="act" id="hintOk" type="button" data-t="gotIt"></button></section>
+    <section class="graph">
+      <h2 id="gName"></h2>
+      <div class="ranges" id="ranges"></div>
+      <p class="read" id="read"></p>
+      <div id="plot"></div>
+      <dl class="stats" id="stats"></dl>
+      <p class="note" id="note"></p>
+    </section>
+    <section class="foot">
+      <button class="act" id="share" type="button"></button>
+      <details><summary data-t="about"></summary><div id="aboutText"></div>
+        <button class="plain" style="margin-left:-12px" id="forget" type="button" data-t="forget"></button></details>
+    </section>
+  </div>
+</main>
+
+<script>
+'use strict';
+const API = 'https://api.thingspeak.com/channels/';
+
+/* Texts: [Thai, English]. */
+const T = {
+  title: ['อากาศในบ้าน', 'Air at home'],
+  setupIntro: ['ใส่หมายเลขช่องและรหัสสำหรับอ่านจาก ThingSpeak หรือวางลิงก์ส่วนตัวในช่องแรก ทำครั้งเดียวต่อหนึ่งเครื่อง',
+    'Enter the channel number and the read key from ThingSpeak, or paste your private link into the first box. Once per phone.'],
+  channel: ['หมายเลขช่อง (Channel ID)', 'Channel ID'],
+  key: ['รหัสสำหรับอ่าน (Read API Key)', 'Read API Key'],
+  open: ['เปิดดู', 'Open'],
+  badForm: ['หมายเลขช่องเป็นตัวเลข ส่วนรหัสมี 16 ตัว ดูได้ที่หน้า API Keys', 'The channel ID is a number and the key has 16 characters. Both are on the API Keys page.'],
+  refused: ['เปิดช่องนี้ไม่ได้ หมายเลขช่องหรือรหัสไม่ถูกต้อง ใช้ Read API Key ไม่ใช่ Write API Key', 'This channel cannot be opened. The number or the key is wrong. Use the Read API Key, not the Write API Key.'],
+  offline: ['ติดต่อ ThingSpeak ไม่ได้ จะลองใหม่ทุกนาที', 'ThingSpeak cannot be reached. Trying again every minute.'],
+  loading: ['กำลังโหลด', 'Loading'],
+  noData: ['ยังไม่มีข้อมูล', 'No data yet'],
+  noDataSub: ['ข้อมูลแรกจะมาหลังเปิดเครื่องวัดประมาณ 1 นาที', 'The first reading comes about a minute after the monitor is switched on.'],
+  noRange: ['ไม่มีข้อมูลในช่วงนี้', 'No data in this period'],
+  stale: ['ไม่มีข้อมูลใหม่', 'No new data'],
+  staleSub: ['เครื่องวัดอาจปิดอยู่ หรืออินเทอร์เน็ตที่บ้านหลุด ค่าด้านล่างเป็นค่าสุดท้ายที่ได้รับ', 'The monitor may be off, or the internet at home is down. The values below are the last ones received.'],
+  updated: ['อัปเดต', 'Updated'],
+  last: ['ข้อมูลล่าสุด', 'Last reading'],
+  good: ['อากาศในบ้านดี', 'The air at home is good'],
+  goodSub: ['ฝุ่น CO₂ และฟอร์มาลดีไฮด์อยู่ในเกณฑ์', 'Dust, CO₂ and formaldehyde are within the guideline.'],
+  d: ['24 ชั่วโมง', '24 hours'], w: ['7 วัน', '7 days'], m: ['30 วัน', '30 days'],
+  each_d: ['แต่ละจุดคือค่าเฉลี่ย 1 นาที', 'Each point is a 1-minute average'],
+  each_w: ['แต่ละจุดคือค่าเฉลี่ย 30 นาที', 'Each point is a 30-minute average'],
+  each_m: ['แต่ละจุดคือค่าเฉลี่ย 4 ชั่วโมง', 'Each point is a 4-hour average'],
+  low: ['ต่ำสุด', 'Lowest'], mean: ['เฉลี่ย', 'Average'], high: ['สูงสุด', 'Highest'],
+  limit: ['เกณฑ์', 'Guideline'],
+  inside: ['อยู่ในเกณฑ์', 'Within guideline'], above: ['สูงกว่าเกณฑ์', 'Above guideline'],
+  share: ['ส่งลิงก์ให้คนในบ้าน', 'Send the link to family'],
+  copied: ['คัดลอกลิงก์แล้ว', 'Link copied'],
+  about: ['เกี่ยวกับหน้านี้', 'About this page'],
+  forget: ['ลบการตั้งค่าออกจากเครื่องนี้', 'Remove the settings from this phone'],
+  gotIt: ['เข้าใจแล้ว', 'Got it'],
+  hint_ios: ['เปิดง่ายขึ้นแบบแอป: แตะปุ่มแชร์ แล้วเลือก "เพิ่มไปยังหน้าจอโฮม"', 'Open it like an app: tap the Share button, then "Add to Home Screen".'],
+  hint_android: ['เปิดง่ายขึ้นแบบแอป: แตะเมนู ⋮ แล้วเลือก "เพิ่มลงในหน้าจอหลัก"', 'Open it like an app: tap the ⋮ menu, then "Add to Home screen".'],
+  hint_inside: ['ถ้าต้องการเพิ่มไว้ที่หน้าจอโฮม ให้เปิดหน้านี้ใน Safari หรือ Chrome ก่อน', 'To add this page to your home screen, first open it in Safari or Chrome.'],
+  copyThis: ['คัดลอกลิงก์นี้', 'Copy this link'],
+};
+const ABOUT = [
+  ['ลิงก์ของหน้านี้มีรหัสสำหรับอ่าน ใครมีลิงก์ก็ดูค่าในบ้านได้ แต่แก้ไขหรือสั่งงานเครื่องวัดไม่ได้ ส่งให้เฉพาะคนในบ้าน',
+    'The link to this page holds the read key. Anyone with the link can see the readings, but cannot change anything or control the monitor. Send it to family only.'],
+  ['เครื่องวัดส่งค่าเฉลี่ยทุก 1 นาที ถ้าอินเทอร์เน็ตที่บ้านหลุด ช่วงนั้นจะไม่มีข้อมูลในกราฟ',
+    'The monitor sends the average of every minute. If the internet at home is down, that time is missing from the graph.'],
+  ['ระดับฝุ่นใช้ช่วงค่าของดัชนีคุณภาพอากาศไทย (กรมควบคุมมลพิษ) ซึ่งปกติคิดจากค่าเฉลี่ย 24 ชั่วโมง แต่หน้านี้ใช้ค่าล่าสุด',
+    'The dust levels are those of the Thai air quality index (Pollution Control Department). That index uses a 24-hour average; this page uses the latest value.'],
+  ['เกณฑ์ CO₂ 1,000 ppm และฟอร์มาลดีไฮด์ 0.08 ppm (80 ppb) มาจากค่าเฝ้าระวังคุณภาพอากาศภายในอาคารสาธารณะ พ.ศ. 2565 ของกรมอนามัย',
+    'The guidelines for CO₂ (1,000 ppm) and formaldehyde (0.08 ppm = 80 ppb) are the Department of Health values for public buildings, 2022.'],
+  ['ค่าเหล่านี้ใช้ดูแนวโน้มในบ้าน ไม่ใช่เครื่องมือแพทย์หรือเครื่องเตือนภัย',
+    'Use the readings to follow trends at home. This is not a medical or alarm device.'],
+];
+
+/* Dust levels as in the Thai AQI; the others are only within or above the guideline. */
+const DUST = [['ดีมาก', 'Very good'], ['ดี', 'Good'], ['ปานกลาง', 'Moderate'], ['เริ่มมีผลต่อสุขภาพ', 'Starts to affect health'], ['มีผลต่อสุขภาพ', 'Affects health']];
+const DUST_HEAD = [0, 0, ['ฝุ่นในบ้านปานกลาง', 'Dust at home is moderate'], ['ฝุ่นในบ้านเริ่มสูง', 'Dust at home is getting high'], ['ฝุ่นในบ้านสูง', 'Dust at home is high']];
+const PURIFY = ['เปิดเครื่องฟอกอากาศจะช่วยลดฝุ่น', 'An air purifier helps to bring it down.'];
+const AIR = ['เปิดประตูหรือหน้าต่างให้อากาศถ่ายเท', 'Open a door or a window for fresh air.'];
+const ALCOHOL = ['แอลกอฮอล์ที่ใช้ใกล้เครื่องวัดทำให้ค่านี้สูงขึ้นชั่วคราว', 'Alcohol used near the monitor makes this value go up for a while.'];
+
+/* In the order of the channel's fields 1 to 8. span: least height of the graph. */
+const M = [
+  { id: 'pm25', name: 'PM2.5', unit: 'µg/m³', dec: 1, span: 10, zero: 1, big: 1, levels: [15, 25, 37.5, 75], limit: 25,
+    note: ['ฝุ่นขนาดเล็กที่เข้าไปในปอดได้ เกณฑ์ในอาคารคือไม่เกิน 25', 'Fine dust that can reach the lungs. The indoor guideline is 25 or less.'] },
+  { id: 'pm10', name: 'PM10', unit: 'µg/m³', dec: 0, span: 10, zero: 1, levels: [50, 80, 120, 180], limit: 50,
+    note: ['ฝุ่นทั้งหมดที่เล็กกว่า 10 ไมครอน เกณฑ์ในอาคารคือไม่เกิน 50', 'All dust smaller than 10 µm. The indoor guideline is 50 or less.'] },
+  { id: 'co2', name: 'CO₂', unit: 'ppm', dec: 0, span: 200, big: 1, limit: 1000, head: ['CO₂ ในบ้านสูง', 'CO₂ at home is high'],
+    note: ['มาจากลมหายใจของคน ยิ่งสูงแปลว่าอากาศถ่ายเทน้อย', 'Comes from people breathing. A high value means little fresh air is coming in.'], alcohol: 1 },
+  { id: 'voc', name: 'VOC', unit: ['ดัชนี', 'index'], dec: 0, span: 50,
+    note: ['กลิ่นและไอระเหย เทียบกับค่าปกติของบ้านเรา 100 คือปกติ สูงกว่า 100 คือมากกว่าปกติ', 'Smells and vapours, compared with what is usual in this home. 100 is usual, above 100 is more than usual.'], alcohol: 1 },
+  { id: 'nox', name: 'NOx', unit: ['ดัชนี', 'index'], dec: 0, span: 5, zero: 1,
+    note: ['ก๊าซจากการเผาไหม้ เช่น เตาแก๊สหรือควันรถ เทียบกับค่าปกติของบ้านเรา 1 คือปกติ', 'Gases from burning, such as a gas stove or car exhaust, compared with what is usual in this home. 1 is usual.'] },
+  { id: 'hcho', name: 'HCHO', unit: 'ppb', dec: 0, span: 10, zero: 1, limit: 80, full: ['ฟอร์มาลดีไฮด์ (HCHO)', 'Formaldehyde (HCHO)'],
+    head: ['ฟอร์มาลดีไฮด์ในบ้านสูง', 'Formaldehyde at home is high'],
+    note: ['อาจระเหยจากเฟอร์นิเจอร์ใหม่ สี หรือกาว เกณฑ์ในอาคารคือไม่เกิน 80', 'Can come from new furniture, paint or glue. The indoor guideline is 80 or less.'], alcohol: 1 },
+  { id: 'temp', name: ['อุณหภูมิ', 'Temperature'], unit: '°C', dec: 1, span: 2, big: 1, note: ['อุณหภูมิอากาศรอบเครื่องวัด', 'Air temperature at the monitor.'] },
+  { id: 'rh', name: ['ความชื้น', 'Humidity'], unit: '%', dec: 0, span: 10, big: 1, note: ['ความชื้นสัมพัทธ์รอบเครื่องวัด', 'Relative humidity at the monitor.'] },
+];
+const ORDER = ['pm25', 'co2', 'temp', 'rh', 'pm10', 'voc', 'nox', 'hcho'];
+const WEEK = [['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'], ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']];
+const MIN = 60000, DAY = 86400000;
+const RANGES = { d: { ms: DAY, avg: 0, step: MIN }, w: { ms: 7 * DAY, avg: 30, step: 30 * MIN }, m: { ms: 30 * DAY, avg: 240, step: 240 * MIN } };
+const STALE = 5 * MIN;
+
+const UA = navigator.userAgent, HINT = !/iPhone|iPad|Android/.test(UA) ? null : / Line\/|FBAN|FBAV|Instagram/.test(UA) ? 'inside' : /Android/.test(UA) ? 'android' : 'ios';
+
+const $ = (id) => document.getElementById(id);
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
+let lang = store.get('air.lang') === 'en' ? 1 : store.get('air.lang') === 'th' ? 0 : /^th/i.test(navigator.language || 'th') ? 0 : 1;
+let link = null, metric = 'pm25', range = 'd', problem = null, latest = null, busy = false;
+const data = { d: null, w: null, m: null }, loadedAt = { d: 0, w: 0, m: 0 };
+
+const t = (x) => Array.isArray(x) ? x[lang] : (T[x] ? T[x][lang] : x);
+const byId = (id) => M.find((m) => m.id === id), nameOf = (m) => t(m.name), unitOf = (m) => t(m.unit);
+const num = (v, dec) => v === null || v === undefined ? '–' : v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const locale = () => lang ? 'en-GB' : 'th-TH';
+const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const day = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+const when = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? '' : day(ms) + ' ') + clock(ms);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+/* ---- the private link: #ch=<number>&key=<read key> ---- */
+function parseLink(s) {
+  const q = new URLSearchParams(s.slice(s.indexOf('#') + 1)), ch = (q.get('ch') || '').trim(), key = (q.get('key') || '').trim();
+  return /^\d{1,10}$/.test(ch) && /^[A-Za-z0-9]{16}$/.test(key) ? { ch, key } : null;
+}
+const hashOf = (l) => '#ch=' + l.ch + '&key=' + l.key;
+
+/* ---- ThingSpeak ---- */
+class Refused extends Error {}
+async function ask(params) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 25000);
+  try {
+    const r = await fetch(API + link.ch + '/feeds.json?' + new URLSearchParams({ api_key: link.key, ...params }), { cache: 'no-store', signal: stop.signal });
+    if (r.status >= 400 && r.status < 500 && r.status !== 429) throw new Refused();
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (!j || !Array.isArray(j.feeds)) throw new Refused();
+    return j.feeds.map((f) => ({ x: Date.parse(f.created_at), v: M.map((m, i) => { const s = f['field' + (i + 1)], n = s === null || s === undefined || s === '' ? NaN : Number(s); return isFinite(n) ? n : null; }) }))
+      .filter((r2) => isFinite(r2.x));
+  } finally { clearTimeout(timer); }
+}
+const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+
+/* One answer covers at most 8,000 minutes, before averaging. So: pieces of 5 days, cut at midnight UTC. */
+async function load(r) {
+  const R = RANGES[r], end = Date.now(), from = end - R.ms, mine = link;
+  if (r === 'd') {
+    const old = data.d && data.d.length ? data.d : null, start = old ? old[old.length - 1].x + 1000 : from;
+    const rows = await ask({ start: utc(start), results: 8000 });
+    if (mine !== link) return;                  // another channel was opened meanwhile
+    data.d = (old || []).concat(rows).filter((p) => p.x >= from);
+    if (data.d.length) latest = data.d[data.d.length - 1];
+    else if (!latest) {
+      const last = (await ask({ results: 1 }))[0] || null;
+      if (mine !== link) return;
+      latest = last;
+    }
+  } else {
+    const cuts = [];
+    for (let a = Math.floor(from / DAY) * DAY; a < end; a += 5 * DAY) cuts.push(a);
+    const parts = await Promise.all(cuts.map((a) => ask({ start: utc(a), end: utc(a + 5 * DAY - 1000), average: R.avg, round: 2, results: 8000 })));
+    if (mine !== link) return;
+    data[r] = parts.flat().filter((p) => p.x >= from).sort((a, b) => a.x - b.x);
+  }
+  loadedAt[r] = Date.now();
+}
+async function refresh() {
+  if (busy || !link) return;
+  busy = true;
+  const mine = link;
+  try {
+    await load('d');
+    if (mine === link && range !== 'd' && Date.now() - loadedAt[range] > 10 * MIN) await load(range);
+    problem = null;
+  } catch (e) { problem = e instanceof Refused ? 'refused' : 'offline'; }
+  busy = false;
+  if (mine !== link) { problem = null; refresh(); return; }
+  if (problem === 'refused') { showSetup('refused'); return; }
+  store.set('air.link', hashOf(link));
+  draw();
+}
+
+/* ---- what the values mean ---- */
+function level(m, v) {
+  if (v === null || v === undefined || !m.limit) return null;
+  v = Number(v.toFixed(m.dec));                 // judge the number that is shown
+  if (m.levels) { const i = m.levels.findIndex((x) => v <= x), n = i < 0 ? 4 : i; return { n, text: DUST[n][lang], bad: n >= 2 }; }
+  return v <= m.limit ? { n: 1, text: t('inside'), bad: false } : { n: 3, text: t('above'), bad: true };
+}
+function verdict() {
+  if (!latest) return problem ? { head: t('offline'), sub: '' } : loadedAt.d ? { head: t('noData'), sub: t('noDataSub') } : { head: t('loading'), sub: '' };
+  if (Date.now() - latest.x > STALE) return problem ? { head: t('offline'), sub: '' } : { head: t('stale'), sub: t('staleSub') };
+  const all = M.map((m, i) => ({ m, l: level(m, latest.v[i]) })).filter((x) => x.l), bad = all.filter((x) => x.l.bad).sort((a, b) => b.l.n - a.l.n);
+  if (!all.length) return { head: t('noData'), sub: '' };
+  if (!bad.length) return { head: t('good'), sub: t('goodSub'), n: 1 };
+  const dust = (x) => !!x.m.levels, first = bad[0], more = bad.find((x) => dust(x) !== dust(first));
+  return { head: t(dust(first) ? DUST_HEAD[first.l.n] : first.m.head), n: first.l.n,
+    sub: [first, more].filter(Boolean).map((x) => t(dust(x) ? PURIFY : (x === first ? '' : t(x.m.head) + (lang ? '. ' : ' ')) + t(AIR))).join('\n') };
+}
+
+/* ---- drawing ---- */
+function draw() {
+  document.documentElement.lang = lang ? 'en' : 'th';
+  document.title = t('title');
+  document.querySelectorAll('[data-t]').forEach((e) => { e.textContent = t(e.dataset.t); });
+  $('lang').textContent = lang ? 'ไทย' : 'English';
+  $('lang').lang = lang ? 'th' : 'en';
+  $('share').textContent = t('share');
+  if ($('view').hidden) return;
+
+  const v = verdict();
+  if ($('head').textContent !== v.head) $('head').textContent = v.head;
+  $('advice').textContent = v.sub;
+  $('now').style.setProperty('--level', v.n === undefined ? 'var(--off)' : 'var(--l' + v.n + ')');
+  $('now').style.setProperty('--sign', v.n === 2 || v.n === 3 ? '#14201d' : '#ffffff');
+  $('sign').setAttribute('d', v.n === undefined ? 'M20 30H40' : v.n < 2 ? 'M18 31L27 40L43 22' : 'M30 16V33M30 43V43.1');
+  const hint = latest && !matchMedia('(display-mode: standalone)').matches && !navigator.standalone && !store.get('air.hint') ? HINT : null;
+  $('hint').hidden = !hint;
+  if (hint) $('hintText').textContent = t('hint_' + hint);
+  $('when').textContent = latest ? t(v.n === undefined ? 'last' : 'updated') + ' ' + when(latest.x) : '';
+
+  const old = !latest || Date.now() - latest.x > STALE;
+  ORDER.forEach((id, k) => {
+    const m = byId(id), i = M.indexOf(m), b = $('tiles').children[k], x = latest ? latest.v[i] : null, l = level(m, x);
+    b.setAttribute('aria-pressed', String(metric === id));
+    b.children[0].textContent = nameOf(m);
+    b.classList.toggle('bad', !!l && l.bad && !old);
+    b.style.setProperty('--level', l ? 'var(--l' + l.n + ')' : '');
+    b.children[1].firstChild.textContent = num(x, m.dec);
+    b.querySelector('.unit').textContent = unitOf(m);
+    const s = b.querySelector('.state');
+    if (s) { s.textContent = l && !old ? l.text : ''; }
+  });
+
+  const m = byId(metric);
+  $('gName').textContent = (m.full ? t(m.full) : nameOf(m)) + ' (' + unitOf(m) + ')';
+  [...$('ranges').children].forEach((b) => { b.textContent = t(b.dataset.r); b.setAttribute('aria-pressed', String(b.dataset.r === range)); });
+  $('note').textContent = t(m.note) + (m.alcohol ? ' ' + t(ALCOHOL) : '');
+  $('aboutText').replaceChildren(...ABOUT.map((p) => el('p', '', t(p))));
+  plot();
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+function s(tag, attrs, text) { const e = document.createElementNS(SVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; }
+let geo = null;
+
+function plot() {
+  const m = byId(metric), i = M.indexOf(m), R = RANGES[range], box = $('plot'), W = box.clientWidth, H = box.clientHeight;
+  geo = null;
+  $('read').textContent = t('each_' + range);
+  const rows = data[range], pts = (rows || []).filter((r) => r.v[i] !== null), stats = $('stats');
+  stats.replaceChildren();
+  if (!W) return;
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', tabindex: 0 });
+  box.replaceChildren(svg);
+  if (!pts.length) {
+    svg.append(s('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', class: 'none' }, t(rows ? 'noRange' : problem ? 'offline' : 'loading')));
+    return;
+  }
+  let lo = pts[0], hi = pts[0], sum = 0;
+  for (const p of pts) { if (p.v[i] < lo.v[i]) lo = p; if (p.v[i] > hi.v[i]) hi = p; sum += p.v[i]; }
+  const mean = sum / pts.length;
+
+  // y: the guideline line only when the values come near it, otherwise it would flatten the graph
+  const showLimit = m.limit && hi.v[i] >= m.limit * 0.6;
+  let a = m.zero ? 0 : lo.v[i], b = Math.max(hi.v[i], showLimit ? m.limit : -Infinity);
+  if (b - a < m.span) { const mid = (a + b) / 2; a = m.zero ? 0 : mid - m.span / 2; b = a + m.span; }
+  const raw = (b - a) / 4, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find((k) => k * mag >= raw) * mag;
+  a = Math.floor(a / step + 1e-9) * step; b = Math.ceil(b / step - 1e-9) * step;
+  if (lo.v[i] >= 0) a = Math.max(0, a);
+  const dec = step >= 1 ? 0 : 1, labels = [];
+  for (let y = a; y <= b + step / 1e6; y += step) labels.push(y);
+  const L = 12 + 8.2 * Math.max(...labels.map((y) => num(y, dec).length)), P = { l: L, r: 8, t: 12, b: 26 };
+  const end = Date.now(), from = end - R.ms, X = (x) => P.l + (x - from) / R.ms * (W - P.l - P.r), Y = (y) => H - P.b - (y - a) / (b - a) * (H - P.t - P.b);
+  for (const y of labels) {
+    svg.append(s('line', { x1: P.l, x2: W - P.r, y1: Y(y), y2: Y(y), stroke: y === labels[0] ? 'var(--axis)' : 'var(--grid)' }),
+      s('text', { x: P.l - 7, y: Y(y) + 4.5, 'text-anchor': 'end' }, num(y, dec)));
+  }
+  // x: every 6 hours, every day or every 5 days, in the phone's own time
+  const d = new Date(from); d.setHours(0, 0, 0, 0);
+  for (let k = 0; d.getTime() <= end && k < 200; k++) {
+    const x = d.getTime(), mid = d.getHours() === 0;
+    if (x >= from) {
+      const px = X(x), text = range === 'd' ? clock(x) : range === 'w' ? WEEK[lang][d.getDay()] : day(x);
+      svg.append(s('line', { x1: px, x2: px, y1: P.t, y2: H - P.b, stroke: mid && range === 'd' ? 'var(--axis)' : 'var(--grid)' }));
+      if (px > P.l + 14 && px < W - 18) svg.append(s('text', { x: px, y: H - 7, 'text-anchor': 'middle' }, text));
+    }
+    if (range === 'd') d.setHours(d.getHours() + 6); else d.setDate(d.getDate() + (range === 'w' ? 1 : 5));
+  }
+  if (showLimit) {
+    const y = Y(m.limit), low = y < P.t + 18;
+    svg.append(s('line', { x1: P.l, x2: W - P.r, y1: y, y2: y, stroke: 'var(--text-2)', 'stroke-dasharray': '5 4' }),
+      s('text', { x: P.l + 5, y: low ? y + 15 : y - 5, class: 'limit' }, t('limit') + ' ' + num(m.limit, 0)));
+  }
+  let path = '', prev = -Infinity, alone = [];
+  pts.forEach((p, k) => {
+    const gap = p.x - prev > R.step * 3.5, next = pts[k + 1];
+    path += (gap ? 'M' : 'L') + X(p.x).toFixed(1) + ' ' + Y(p.v[i]).toFixed(1);
+    if (gap && (!next || next.x - p.x > R.step * 3.5)) alone.push(p);
+    prev = p.x;
+  });
+  svg.append(s('path', { d: path, fill: 'none', stroke: 'var(--data)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  for (const p of alone) svg.append(s('circle', { cx: X(p.x), cy: Y(p.v[i]), r: 3, fill: 'var(--data)' }));
+  const cross = s('g', { visibility: 'hidden' });
+  cross.append(s('line', { y1: P.t, y2: H - P.b, stroke: 'var(--text-2)' }), s('circle', { r: 5, fill: 'var(--data)', stroke: 'var(--card)', 'stroke-width': 2 }));
+  svg.append(cross);
+  svg.setAttribute('aria-label', `${nameOf(m)}, ${t(range)}: ${t('low')} ${num(lo.v[i], m.dec)}, ${t('mean')} ${num(mean, m.dec)}, ${t('high')} ${num(hi.v[i], m.dec)} ${unitOf(m)}`);
+  geo = { pts, i, m, X, Y, from, W, P, R, cross, at: pts.length - 1 };
+
+  for (const [k, val, at] of [['low', lo.v[i], lo.x], ['mean', mean, 0], ['high', hi.v[i], hi.x]]) {
+    const c = el('div'), dd = el('dd', '', num(val, m.dec));
+    dd.append(el('small', '', at ? when(at) : unitOf(m)));
+    c.append(el('dt', '', t(k)), dd);
+    stats.append(c);
+  }
+}
+function point(k) {
+  const g = geo, p = g.pts[g.at = Math.max(0, Math.min(g.pts.length - 1, k))], x = g.X(p.x), y = g.Y(p.v[g.i]);
+  g.cross.setAttribute('visibility', 'visible');
+  g.cross.firstChild.setAttribute('x1', x); g.cross.firstChild.setAttribute('x2', x);
+  g.cross.lastChild.setAttribute('cx', x); g.cross.lastChild.setAttribute('cy', y);
+  $('read').replaceChildren(el('b', '', num(p.v[g.i], g.m.dec)), ' ' + unitOf(g.m) + '  ' + (range === 'd' ? when(p.x) : day(p.x) + ' ' + clock(p.x)));
+}
+function pointAt(e) {
+  if (!geo) return;
+  const g = geo, x = g.from + (e.clientX - $('plot').getBoundingClientRect().left - g.P.l) / (g.W - g.P.l - g.P.r) * g.R.ms;
+  let a = 0, b = g.pts.length - 1;
+  while (b - a > 1) { const c = (a + b) >> 1; if (g.pts[c].x < x) a = c; else b = c; }
+  point(x - g.pts[a].x < g.pts[b].x - x ? a : b);
+}
+function unpoint() { if (geo) { geo.cross.setAttribute('visibility', 'hidden'); $('read').textContent = t('each_' + range); } }
+
+/* ---- pages and buttons ---- */
+function showSetup(err) {
+  $('view').hidden = true; $('setup').hidden = false;
+  $('setupErr').hidden = !err;
+  $('setupErr').textContent = err ? t(err) : '';
+  $('setupErr').dataset.t = err || 'badForm';
+  if (link) { $('inCh').value = link.ch; $('inKey').value = link.key; }
+  draw();
+}
+function showView(l) {
+  link = l; latest = null; problem = null;
+  for (const r in data) { data[r] = null; loadedAt[r] = 0; }
+  $('setup').hidden = true; $('view').hidden = false;
+  if (location.hash !== hashOf(l)) history.replaceState(null, '', hashOf(l));   // so that a bookmark or home screen icon keeps it
+  draw(); refresh();
+}
+$('setup').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const ch = $('inCh').value.trim(), l = ch.includes('#') ? parseLink(ch) : parseLink('#ch=' + encodeURIComponent(ch) + '&key=' + encodeURIComponent($('inKey').value.trim()));
+  if (l) showView(l); else showSetup('badForm');
+});
+$('lang').addEventListener('click', () => { lang = 1 - lang; store.set('air.lang', lang ? 'en' : 'th'); draw(); });
+$('share').addEventListener('click', async () => {
+  // LINE opens a link with this word in the phone's own browser, where a home screen icon can be made
+  const url = location.origin + location.pathname + '?openExternalBrowser=1' + hashOf(link);
+  try {
+    if (navigator.share) await navigator.share({ title: t('title'), url });
+    else { await navigator.clipboard.writeText(url); $('share').textContent = t('copied'); setTimeout(() => { $('share').textContent = t('share'); }, 2500); }
+  } catch (e) { if (e.name !== 'AbortError') prompt(t('copyThis'), url); }
+});
+$('hintOk').addEventListener('click', () => { store.set('air.hint', '1'); $('hint').hidden = true; });
+$('forget').addEventListener('click', () => {
+  store.set('air.link', null); link = null;
+  history.replaceState(null, '', location.pathname + location.search);
+  $('inCh').value = $('inKey').value = '';
+  showSetup();
+});
+for (const id of ORDER) {
+  const m = byId(id), b = el('button', 'tile' + (m.big ? ' big' : '')), v = el('span', 'val');
+  b.type = 'button';
+  v.append(el('span'));
+  if (m.big) v.append(el('span', 'unit'));
+  b.append(el('span', 'name'), v);
+  if (!m.big) b.append(el('span', 'unit'));
+  if (m.big && m.limit) b.append(el('span', 'state'));
+  b.addEventListener('click', () => { metric = id; draw(); });
+  $('tiles').append(b);
+}
+for (const r in RANGES) {
+  const b = el('button'); b.type = 'button'; b.dataset.r = r;
+  b.addEventListener('click', () => { range = r; draw(); refresh(); });
+  $('ranges').append(b);
+}
+$('plot').addEventListener('pointerdown', pointAt);
+$('plot').addEventListener('pointermove', pointAt);
+$('plot').addEventListener('pointerleave', unpoint);
+$('plot').addEventListener('keydown', (e) => {
+  const k = { ArrowLeft: -1, ArrowRight: 1, PageUp: -60, PageDown: 60 }[e.key];
+  if (geo && k) { e.preventDefault(); point(geo.at + k); }
+});
+new ResizeObserver(() => { if (!$('view').hidden) plot(); }).observe($('plot'));
+addEventListener('hashchange', () => { const l = parseLink(location.hash); if (l && (!link || hashOf(l) !== hashOf(link))) showView(l); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - loadedAt.d > 30000) refresh(); });
+setInterval(() => { if (!document.hidden) refresh(); }, MIN);
+
+const first = parseLink(location.hash) || parseLink(store.get('air.link') || '');
+if (first) showView(first); else showSetup();
+</script>
+</body>
+</html>
